@@ -7,10 +7,12 @@
 import type {
   Avtal,
   Besparingsforslag,
+  Hushallsavtal,
   Rakning,
   Vertikal,
 } from "../domain/types";
 import { MARKNADSSNITT } from "../data/marknadssnitt";
+import { dagarTill } from "../lib/datum";
 
 /** Hur många dagar innan bindningstid går ut vi börjar nudga. */
 export const NUDGE_FONSTER_DAGAR = 45;
@@ -18,13 +20,32 @@ export const NUDGE_FONSTER_DAGAR = 45;
 /** Minsta årsbesparing (kr) för att ett förslag ska visas — ingen brus-nudge. */
 export const MIN_ARSBESPARING_KR = 300;
 
-function dagarMellan(fran: Date, till: Date): number {
-  const ms = till.getTime() - fran.getTime();
-  return Math.round(ms / (1000 * 60 * 60 * 24));
+/**
+ * Gör hushållets sparade avtal till motorns format. Bara el, mobil och
+ * försäkring har riktmärken, och försäkringsriktmärket gäller hemförsäkring:
+ * bil-, djur- och reseförsäkring bevakas på datum men prisjämförs inte.
+ */
+export function avtalForMotorn(hushallsavtal: Hushallsavtal[]): Avtal[] {
+  const ut: Avtal[] = [];
+  for (const a of hushallsavtal) {
+    if (a.status !== "aktivt") continue;
+    if (a.kategori !== "el" && a.kategori !== "mobil" && a.kategori !== "forsakring") continue;
+    ut.push({
+      id: a.id,
+      hushallId: a.hushallId,
+      vertikal: a.kategori,
+      leverantor: a.leverantor,
+      manadskostnad: a.manadskostnad,
+      bindningTill: a.fornyasDatum,
+      prisjamforbar: a.kategori !== "forsakring" || a.underkategori === "Hem",
+    });
+  }
+  return ut;
 }
 
 /** Överkostnad mot marknadssnitt → förslag. Gäller el/försäkring/mobil. */
 function forslagFranKostnad(avtal: Avtal): Besparingsforslag | null {
+  if (avtal.prisjamforbar === false) return null;
   const snitt = MARKNADSSNITT[avtal.vertikal];
   if (!snitt || snitt.rimligManadskostnad <= 0) return null;
 
@@ -56,35 +77,37 @@ function forslagFranBindning(
   nu: Date,
 ): Besparingsforslag | null {
   if (!avtal.bindningTill) return null;
-  const dagar = dagarMellan(nu, new Date(avtal.bindningTill));
+  const dagar = dagarTill(avtal.bindningTill, nu);
   if (dagar < 0 || dagar > NUDGE_FONSTER_DAGAR) return null;
 
   const snitt = MARKNADSSNITT[avtal.vertikal];
   return {
     vertikal: avtal.vertikal,
-    rubrik: `Ditt ${etikett(avtal.vertikal)}-avtal löper ut om ${dagar} dagar`,
+    rubrik: `Ditt ${etikett(avtal.vertikal)}-avtal löper ut ${dagar === 0 ? "i dag" : dagar === 1 ? "i morgon" : `om ${dagar} dagar`}`,
     arsbesparingKr: 0, // okänt tills jämförelse görs — visas som "jämför nu"
     nuvarande: `${avtal.leverantor} — bindning t.o.m. ${avtal.bindningTill.slice(0, 10)}`,
     alternativ: `Jämför alternativ hos ${snitt.partner} innan du binder om`,
     affiliateUrl: snitt.affiliateUrl,
-    anledning: `Rätt läge att jämföra: ${dagar} dagar kvar av bindningstiden.`,
+    anledning: `${avtal.leverantor}: rätt läge att jämföra innan avtalet förnyas.`,
     konfidens: 0.7,
   };
 }
 
-/** Räkning som ökat markant mot tidigare för samma vertikal → flagga. */
+/** Räkning som ökat markant mot förra från samma leverantör → flagga. */
 function forslagFranOkning(
   rakningar: Rakning[],
 ): Besparingsforslag[] {
-  const perVertikal = new Map<Vertikal, Rakning[]>();
+  const perLeverantor = new Map<string, Rakning[]>();
   for (const r of rakningar) {
-    const lista = perVertikal.get(r.vertikal) ?? [];
+    const nyckel = `${r.vertikal}|${r.leverantor.trim().toLowerCase()}`;
+    const lista = perLeverantor.get(nyckel) ?? [];
     lista.push(r);
-    perVertikal.set(r.vertikal, lista);
+    perLeverantor.set(nyckel, lista);
   }
 
   const forslag: Besparingsforslag[] = [];
-  for (const [vertikal, lista] of perVertikal) {
+  for (const lista of perLeverantor.values()) {
+    const { vertikal } = lista[0];
     if (lista.length < 2) continue;
     const sorterad = [...lista].sort(
       (a, b) => Date.parse(a.forfallodatum) - Date.parse(b.forfallodatum),
@@ -101,7 +124,7 @@ function forslagFranOkning(
     forslag.push({
       vertikal,
       rubrik: `Din ${etikett(vertikal)}-räkning har ökat ${Math.round(relativ * 100)} %`,
-      arsbesparingKr: Math.round(okning * 12),
+      arsbesparingKr: 0, // en ökning är inte en besparing — el varierar t.ex. med säsong
       nuvarande: `${senaste.leverantor} — ${senaste.belopp} kr (upp från ${forra.belopp} kr)`,
       alternativ: `Se om du kan byta via ${snitt.partner}`,
       affiliateUrl: snitt.affiliateUrl,
@@ -126,16 +149,25 @@ function etikett(v: Vertikal): string {
 /**
  * Kör hela motorn. Returnerar förslag sorterade på störst årsbesparing först.
  * Deduplicerar per vertikal (kostnadsförslag vinner över bindningsnudge).
+ *
+ * `medMarknadssnitt: false` stänger av prisjämförelsen. Riktmärkena är
+ * platshållare och får inte visas för riktiga hushåll förrän de är verifierade
+ * (docs/BESLUT.md §2).
  */
 export function beraknaBesparingar(
   avtal: Avtal[],
   rakningar: Rakning[],
   nu: Date,
+  { medMarknadssnitt = true }: { medMarknadssnitt?: boolean } = {},
 ): Besparingsforslag[] {
   const kandidater: Besparingsforslag[] = [];
 
-  for (const a of avtal) {
-    const kostnad = forslagFranKostnad(a);
+  // Närmast datum först, så att det mest brådskande avtalet vinner per vertikal.
+  const iDatumordning = [...avtal].sort((a, b) =>
+    (a.bindningTill ?? "9999").localeCompare(b.bindningTill ?? "9999"),
+  );
+  for (const a of iDatumordning) {
+    const kostnad = medMarknadssnitt ? forslagFranKostnad(a) : null;
     if (kostnad) kandidater.push(kostnad);
     else {
       const bindning = forslagFranBindning(a, nu);
