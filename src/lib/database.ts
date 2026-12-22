@@ -59,33 +59,21 @@ function tillHushallsavtal(rad: Record<string, unknown>): Hushallsavtal {
   };
 }
 
-export async function hamtaEllerSkapaHushall(anvandarId: string) {
+export async function hamtaEllerSkapaHushall() {
   const klient = kravPaKlient();
-  const { data: medlemskap, error: medlemsfel } = await klient
-    .from("household_members")
-    .select("household_id")
-    .eq("user_id", anvandarId)
-    .limit(1)
-    .maybeSingle();
-  if (medlemsfel) throw medlemsfel;
+  const { data, error } = await klient.rpc("get_or_create_household").single<{ id: string; name: string }>();
+  if (error) throw error;
+  return { id: data.id, namn: data.name };
+}
 
-  if (medlemskap) {
-    const { data: hushall, error: hushallsfel } = await klient
-      .from("households")
-      .select("id, name")
-      .eq("id", medlemskap.household_id)
-      .single();
-    if (hushallsfel) throw hushallsfel;
-    return { id: String(hushall.id), namn: String(hushall.name) };
-  }
+type Tabell = "bills" | "chores" | "shopping_items" | "contracts";
 
-  const { data: nyttHushall, error: skaparFel } = await klient
-    .from("households")
-    .insert({ name: "Mitt hushåll", created_by: anvandarId })
-    .select("id, name")
-    .single();
-  if (skaparFel) throw skaparFel;
-  return { id: String(nyttHushall.id), namn: String(nyttHushall.name) };
+/** RLS nekar tyst (noll rader), så kontrollera att något faktiskt togs bort. */
+export async function taBortPost(tabell: Tabell, id: string) {
+  const klient = kravPaKlient();
+  const { data, error } = await klient.from(tabell).delete().eq("id", id).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("Posten kunde inte tas bort.");
 }
 
 export async function hamtaRakningar(hushallId: string): Promise<Rakning[]> {
@@ -115,6 +103,23 @@ export async function skapaRakning(
       source: rakning.kalla,
       status: "upcoming",
     })
+    .select("id, household_id, category, supplier, amount, due_date, status, source")
+    .single();
+  if (error) throw error;
+  return tillRakning(data);
+}
+
+export async function uppdateraRakning(rakning: Rakning) {
+  const klient = kravPaKlient();
+  const { data, error } = await klient
+    .from("bills")
+    .update({
+      supplier: rakning.leverantor,
+      category: rakning.vertikal,
+      amount: rakning.belopp,
+      due_date: rakning.forfallodatum,
+    })
+    .eq("id", rakning.id)
     .select("id, household_id, category, supplier, amount, due_date, status, source")
     .single();
   if (error) throw error;
@@ -166,6 +171,22 @@ export async function skapaSyssla(
   return tillSyssla(data);
 }
 
+export async function uppdateraSyssla(syssla: Syssla) {
+  const klient = kravPaKlient();
+  const { data, error } = await klient
+    .from("chores")
+    .update({
+      title: syssla.titel,
+      assignee_name: syssla.ansvarig,
+      due_date: syssla.forfallodatum,
+    })
+    .eq("id", syssla.id)
+    .select("id, household_id, title, assignee_name, due_date, status, category, recurrence")
+    .single();
+  if (error) throw error;
+  return tillSyssla(data);
+}
+
 export async function sattSysslaKlar(id: string, klar: boolean) {
   const klient = kravPaKlient();
   const { error } = await klient
@@ -203,6 +224,22 @@ export async function skapaInkopsvara(
       category: vara.kategori,
       status: "open",
     })
+    .select("id, household_id, name, quantity, category, status")
+    .single();
+  if (error) throw error;
+  return tillInkopsvara(data);
+}
+
+export async function uppdateraInkopsvara(vara: Inkopsvara) {
+  const klient = kravPaKlient();
+  const { data, error } = await klient
+    .from("shopping_items")
+    .update({
+      name: vara.namn,
+      quantity: vara.antal,
+      category: vara.kategori,
+    })
+    .eq("id", vara.id)
     .select("id, household_id, name, quantity, category, status")
     .single();
   if (error) throw error;
@@ -252,6 +289,25 @@ export async function skapaHushallsavtal(
       status: avtal.status,
       notes: avtal.anteckning ?? null,
     })
+    .select("id, household_id, category, subcategory, name, supplier, monthly_cost, renewal_date, notice_period_months, status, notes")
+    .single();
+  if (error) throw error;
+  return tillHushallsavtal(data);
+}
+
+export async function uppdateraHushallsavtal(avtal: Hushallsavtal) {
+  const klient = kravPaKlient();
+  const { data, error } = await klient
+    .from("contracts")
+    .update({
+      category: avtal.kategori,
+      subcategory: avtal.underkategori ?? null,
+      name: avtal.namn,
+      supplier: avtal.leverantor,
+      monthly_cost: avtal.manadskostnad,
+      renewal_date: avtal.fornyasDatum ?? null,
+    })
+    .eq("id", avtal.id)
     .select("id, household_id, category, subcategory, name, supplier, monthly_cost, renewal_date, notice_period_months, status, notes")
     .single();
   if (error) throw error;

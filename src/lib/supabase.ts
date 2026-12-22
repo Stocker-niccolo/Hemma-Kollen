@@ -17,8 +17,17 @@ export async function loggaInMedEpost(epost: string) {
   if (!supabase) throw new Error("Supabase är inte konfigurerat ännu.");
   return supabase.auth.signInWithOtp({
     email: epost,
-    options: { emailRedirectTo: window.location.origin },
+    options: { emailRedirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href },
   });
+}
+
+/** Raderar kontot. Är personen ensam i hushållet raderas även dess data. */
+export async function raderaKonto() {
+  if (!supabase) throw new Error("Supabase är inte konfigurerat ännu.");
+  const { error } = await supabase.rpc("delete_my_account");
+  if (error) throw error;
+  // Kontot finns inte längre, så sessionen kan bara rensas lokalt.
+  await supabase.auth.signOut({ scope: "local" });
 }
 
 export async function loggaUt() {

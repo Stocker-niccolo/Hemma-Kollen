@@ -23,10 +23,10 @@ och deploya om.
 
 ## Skydd
 
-- Origin-kontroll (`ALLOWED_ORIGINS`), max 12 turer × 2000 tecken, korta svar
+- Origin krävs och kontrolleras (`ALLOWED_ORIGINS`), max 12 turer × 2000 tecken, korta svar
   (`max_tokens` 1024), effort `low`, prompt-cache på systemprompten.
-- Rekommenderat ägarsteg: en Cloudflare **Rate limiting rule** på workerns
-  route (t.ex. 20 anrop/minut per IP) så ingen kan tömma API-budgeten.
+- Högst 20 frågor per minut och IP (`[[ratelimits]]` i `wrangler.toml`). Gränsen
+  räknas per Cloudflare-datacenter, så den bromsar missbruk men är inget tak.
 - Sätt en månadsgräns på nyckeln i Anthropic-konsolen.
 
 ## Lokalt

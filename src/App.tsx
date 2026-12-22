@@ -1,6 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
-  DEMO_AVTAL,
   DEMO_HUSHALL,
   DEMO_HUSHALLSAVTAL,
   DEMO_HUSHALLSNAMN,
@@ -9,6 +8,7 @@ import {
   DEMO_RAKNINGAR,
   DEMO_SYSSLOR,
 } from "./data/demo";
+import { arRiktigLank } from "./data/marknadssnitt";
 import type {
   Avtalskategori,
   Hushallsavtal,
@@ -18,7 +18,7 @@ import type {
   Syssla,
   Vertikal,
 } from "./domain/types";
-import { beraknaBesparingar, totalArsbesparing } from "./engine/besparingar";
+import { avtalForMotorn, beraknaBesparingar, totalArsbesparing } from "./engine/besparingar";
 import {
   hamtaEllerSkapaHushall,
   hamtaHushallsavtal,
@@ -32,13 +32,24 @@ import {
   skapaInkopsvara,
   skapaRakning,
   skapaSyssla,
+  taBortPost,
+  uppdateraHushallsavtal,
+  uppdateraInkopsvara,
+  uppdateraRakning,
+  uppdateraSyssla,
 } from "./lib/database";
-import { harSupabase, loggaInMedEpost, loggaUt, supabase } from "./lib/supabase";
+import { forfallsText } from "./lib/datum";
+import { harSupabase, loggaInMedEpost, loggaUt, raderaKonto, supabase } from "./lib/supabase";
 import ChattRuta from "./components/ChattRuta";
 import "./App.css";
 
 type Vy = "oversikt" | "rakningar" | "sysslor" | "inkop" | "avtal";
 type Formular = "rakning" | "syssla" | "inkop" | "avtal" | null;
+type Redigering =
+  | { typ: "rakning"; post: Rakning }
+  | { typ: "syssla"; post: Syssla }
+  | { typ: "inkop"; post: Inkopsvara }
+  | { typ: "avtal"; post: Hushallsavtal };
 type DataKalla = "demo" | "synkar" | "live";
 
 const NU = new Date();
@@ -84,19 +95,6 @@ function kortDatum(iso: string) {
   }).format(new Date(`${iso.slice(0, 10)}T12:00:00`));
 }
 
-function dagarTill(iso: string) {
-  const datum = new Date(`${iso.slice(0, 10)}T12:00:00+02:00`);
-  return Math.ceil((datum.getTime() - NU.getTime()) / 86_400_000);
-}
-
-function forfallsText(iso: string) {
-  const dagar = dagarTill(iso);
-  if (dagar < 0) return `${Math.abs(dagar)} dagar sen`;
-  if (dagar === 0) return "I dag";
-  if (dagar === 1) return "I morgon";
-  return `Om ${dagar} dagar`;
-}
-
 function dagensRubrik() {
   const text = new Intl.DateTimeFormat("sv-SE", {
     weekday: "long",
@@ -109,6 +107,7 @@ function dagensRubrik() {
 export default function App() {
   const [vy, setVy] = useState<Vy>("oversikt");
   const [formular, setFormular] = useState<Formular>(null);
+  const [redigering, setRedigering] = useState<Redigering | null>(null);
   const [rakningar, setRakningar] = useState<Rakning[]>(harSupabase ? [] : DEMO_RAKNINGAR);
   const [sysslor, setSysslor] = useState<Syssla[]>(harSupabase ? [] : DEMO_SYSSLOR);
   const [inkop, setInkop] = useState<Inkopsvara[]>(harSupabase ? [] : DEMO_INKOP);
@@ -165,7 +164,7 @@ export default function App() {
 
     void (async () => {
       try {
-        const hushall = await hamtaEllerSkapaHushall(anvandarId);
+        const hushall = await hamtaEllerSkapaHushall();
         const [nyaRakningar, nyaSysslor, nyaInkop, nyaHushallsavtal] = await Promise.all([
           hamtaRakningar(hushall.id),
           hamtaSysslor(hushall.id),
@@ -200,8 +199,13 @@ export default function App() {
   }, [anvandarId]);
 
   const forslag = useMemo(
-    () => beraknaBesparingar(DEMO_AVTAL, rakningar, NU),
-    [rakningar],
+    // Marknadssnitten är platshållare tills de verifierats, så riktiga hushåll
+    // får bara förslag som bygger på deras egna datum och räkningar.
+    () =>
+      beraknaBesparingar(avtalForMotorn(hushallsavtal), rakningar, NU, {
+        medMarknadssnitt: dataKalla === "demo",
+      }),
+    [hushallsavtal, rakningar, dataKalla],
   );
   const obetalda = rakningar.filter((rakning) => !rakning.betald);
   const oppnaSysslor = sysslor.filter((syssla) => !syssla.klar);
@@ -217,6 +221,47 @@ export default function App() {
   function visaNotis(text: string) {
     setNotis(text);
     window.setTimeout(() => setNotis(null), 2800);
+  }
+
+  function stangFormular() {
+    setFormular(null);
+    setRedigering(null);
+  }
+
+  function redigera(nasta: Redigering) {
+    setRedigering(nasta);
+    setFormular(nasta.typ);
+  }
+
+  async function taBort() {
+    if (!redigering) return;
+    const { typ, post } = redigering;
+    const tabell = { rakning: "bills", syssla: "chores", inkop: "shopping_items", avtal: "contracts" } as const;
+    try {
+      if (dataKalla === "live") await taBortPost(tabell[typ], post.id);
+      if (typ === "rakning") setRakningar((alla) => alla.filter((p) => p.id !== post.id));
+      if (typ === "syssla") setSysslor((alla) => alla.filter((p) => p.id !== post.id));
+      if (typ === "inkop") setInkop((alla) => alla.filter((p) => p.id !== post.id));
+      if (typ === "avtal") setHushallsavtal((alla) => alla.filter((p) => p.id !== post.id));
+      stangFormular();
+      visaNotis("Borttaget");
+    } catch (error) {
+      console.error("Kunde inte ta bort posten", error);
+      visaNotis("Kunde inte ta bort. Bara den som lade till posten eller hushållets ägare kan göra det.");
+    }
+  }
+
+  async function bekraftaRaderaKonto() {
+    const ok = window.confirm(
+      "Vill du radera ditt konto? Är du ensam i hushållet raderas även alla räkningar, avtal, inköp och sysslor. Det går inte att ångra.",
+    );
+    if (!ok) return;
+    try {
+      await raderaKonto();
+    } catch (error) {
+      console.error("Kunde inte radera kontot", error);
+      visaNotis("Kontot kunde inte raderas. Försök igen.");
+    }
   }
 
   async function markeraBetald(id: string) {
@@ -295,11 +340,19 @@ export default function App() {
       kalla: "manuell" as const,
     };
     try {
+      if (redigering?.typ === "rakning") {
+        const andrad = { ...redigering.post, ...innehall, kalla: redigering.post.kalla };
+        const sparad = dataKalla === "live" ? await uppdateraRakning(andrad) : andrad;
+        setRakningar((nuvarande) => nuvarande.map((p) => (p.id === sparad.id ? sparad : p)));
+        stangFormular();
+        visaNotis("Ändringen är sparad");
+        return;
+      }
       const ny = dataKalla === "live"
         ? await skapaRakning(hushallId, innehall)
         : { ...innehall, id: crypto.randomUUID(), hushallId: DEMO_HUSHALL, betald: false };
       setRakningar((nuvarande) => [...nuvarande, ny]);
-      setFormular(null);
+      stangFormular();
       visaNotis(dataKalla === "live" ? "Räkningen är sparad" : "Räkningen är tillagd i demon");
     } catch (error) {
       console.error("Kunde inte skapa räkningen", error);
@@ -317,11 +370,19 @@ export default function App() {
       kategori: "hem" as const,
     };
     try {
+      if (redigering?.typ === "syssla") {
+        const andrad = { ...redigering.post, ...innehall, kategori: redigering.post.kategori };
+        const sparad = dataKalla === "live" ? await uppdateraSyssla(andrad) : andrad;
+        setSysslor((nuvarande) => nuvarande.map((p) => (p.id === sparad.id ? sparad : p)));
+        stangFormular();
+        visaNotis("Ändringen är sparad");
+        return;
+      }
       const ny = dataKalla === "live"
         ? await skapaSyssla(hushallId, innehall)
         : { ...innehall, id: crypto.randomUUID(), hushallId: DEMO_HUSHALL, klar: false };
       setSysslor((nuvarande) => [...nuvarande, ny]);
-      setFormular(null);
+      stangFormular();
       visaNotis(dataKalla === "live" ? "Sysslan är sparad" : "Sysslan är tillagd i demon");
     } catch (error) {
       console.error("Kunde inte skapa sysslan", error);
@@ -338,11 +399,19 @@ export default function App() {
       kategori: String(data.get("kategori")) as Inkopskategori,
     };
     try {
+      if (redigering?.typ === "inkop") {
+        const andrad = { ...redigering.post, ...innehall };
+        const sparad = dataKalla === "live" ? await uppdateraInkopsvara(andrad) : andrad;
+        setInkop((nuvarande) => nuvarande.map((p) => (p.id === sparad.id ? sparad : p)));
+        stangFormular();
+        visaNotis("Ändringen är sparad");
+        return;
+      }
       const ny = dataKalla === "live"
         ? await skapaInkopsvara(hushallId, innehall)
         : { ...innehall, id: crypto.randomUUID(), hushallId: DEMO_HUSHALL, kopd: false };
       setInkop((nuvarande) => [...nuvarande, ny]);
-      setFormular(null);
+      stangFormular();
       visaNotis(dataKalla === "live" ? "Inköpet är sparat" : "Inköpet är tillagt i demon");
     } catch (error) {
       console.error("Kunde inte skapa inköpsvaran", error);
@@ -365,11 +434,19 @@ export default function App() {
       status: "aktivt" as const,
     };
     try {
+      if (redigering?.typ === "avtal") {
+        const andrad = { ...redigering.post, ...innehall, status: redigering.post.status };
+        const sparad = dataKalla === "live" ? await uppdateraHushallsavtal(andrad) : andrad;
+        setHushallsavtal((nuvarande) => nuvarande.map((p) => (p.id === sparad.id ? sparad : p)));
+        stangFormular();
+        visaNotis("Ändringen är sparad");
+        return;
+      }
       const nyttAvtal = dataKalla === "live"
         ? await skapaHushallsavtal(hushallId, innehall)
         : { ...innehall, id: crypto.randomUUID(), hushallId: DEMO_HUSHALL };
       setHushallsavtal((nuvarande) => [...nuvarande, nyttAvtal]);
-      setFormular(null);
+      stangFormular();
       visaNotis(dataKalla === "live" ? "Avtalet är sparat" : "Avtalet är tillagt i demon");
     } catch (error) {
       console.error("Kunde inte skapa avtalet", error);
@@ -442,8 +519,7 @@ export default function App() {
           <div className="topbar-actions">
             {dataKalla === "demo" && <span className="demo-pill">Demo</span>}
             {dataKalla === "live" && <span className="live-pill">Synkad</span>}
-            <button className="icon-button" aria-label="Notiser">♢<span className="notification-dot" /></button>
-            <button className="invite-button" onClick={() => visaNotis("Inbjudningar öppnas när kontot är anslutet")}>+ Bjud in</button>
+            <button className="invite-button" onClick={() => visaNotis("Inbjudningar är på väg")}>+ Bjud in</button>
             {harSupabase && <button className="logout-button" onClick={() => void loggaUt()}>Logga ut</button>}
           </div>
         </header>
@@ -467,6 +543,7 @@ export default function App() {
           <Bills
             rakningar={rakningar}
             onToggle={markeraBetald}
+            onEdit={(post) => redigera({ typ: "rakning", post })}
             onAdd={() => setFormular("rakning")}
           />
         )}
@@ -475,6 +552,7 @@ export default function App() {
           <Chores
             sysslor={sysslor}
             onToggle={markeraSyssla}
+            onEdit={(post) => redigera({ typ: "syssla", post })}
             onAdd={() => setFormular("syssla")}
           />
         )}
@@ -483,6 +561,7 @@ export default function App() {
           <Shopping
             inkop={inkop}
             onToggle={markeraInkopsvara}
+            onEdit={(post) => redigera({ typ: "inkop", post })}
             onAdd={() => setFormular("inkop")}
           />
         )}
@@ -490,8 +569,16 @@ export default function App() {
         {vy === "avtal" && (
           <Contracts
             avtal={hushallsavtal}
+            onEdit={(post) => redigera({ typ: "avtal", post })}
             onAdd={() => setFormular("avtal")}
           />
+        )}
+
+        {anvandarId && (
+          <footer className="account-footer">
+            <button className="text-button" onClick={() => void loggaUt()}>Logga ut</button>
+            <button className="text-button danger" onClick={() => void bekraftaRaderaKonto()}>Radera konto</button>
+          </footer>
         )}
       </main>
 
@@ -504,14 +591,14 @@ export default function App() {
       </nav>
 
       {formular && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => setFormular(null)}>
+        <div className="modal-backdrop" role="presentation" onMouseDown={stangFormular}>
           <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" onMouseDown={(e) => e.stopPropagation()}>
-            <button className="modal-close" aria-label="Stäng" onClick={() => setFormular(null)}>×</button>
+            <button className="modal-close" aria-label="Stäng" onClick={stangFormular}>×</button>
             <p className="eyebrow">{hushallsnamn}</p>
             <h2 id="modal-title">
-              {formular === "rakning" ? "Lägg till räkning" : formular === "syssla" ? "Ny syssla" : formular === "inkop" ? "Lägg till inköp" : "Lägg till avtal"}
+              {redigering ? { rakning: "Ändra räkning", syssla: "Ändra syssla", inkop: "Ändra inköp", avtal: "Ändra avtal" }[redigering.typ] : formular === "rakning" ? "Lägg till räkning" : formular === "syssla" ? "Ny syssla" : formular === "inkop" ? "Lägg till inköp" : "Lägg till avtal"}
             </h2>
-            <p className="modal-intro">
+            {!redigering && <p className="modal-intro">
               {formular === "rakning"
                 ? "Fyll i det viktigaste nu. Du kan komplettera senare."
                 : formular === "syssla"
@@ -519,16 +606,17 @@ export default function App() {
                   : formular === "inkop"
                     ? "Lägg till det som behövs. Alla i hushållet ser samma lista."
                     : "Samla kostnad och nästa viktiga datum på ett ställe."}
-            </p>
+            </p>}
             {formular === "rakning" ? (
-              <BillForm onSubmit={laggTillRakning} />
+              <BillForm onSubmit={laggTillRakning} post={redigering?.typ === "rakning" ? redigering.post : undefined} />
             ) : formular === "syssla" ? (
-              <ChoreForm onSubmit={laggTillSyssla} />
+              <ChoreForm onSubmit={laggTillSyssla} post={redigering?.typ === "syssla" ? redigering.post : undefined} />
             ) : formular === "inkop" ? (
-              <ShoppingForm onSubmit={laggTillInkopsvara} />
+              <ShoppingForm onSubmit={laggTillInkopsvara} post={redigering?.typ === "inkop" ? redigering.post : undefined} />
             ) : (
-              <ContractForm onSubmit={laggTillHushallsavtal} />
+              <ContractForm onSubmit={laggTillHushallsavtal} post={redigering?.typ === "avtal" ? redigering.post : undefined} />
             )}
+            {redigering && <DeleteButton onDelete={() => void taBort()} />}
           </section>
         </div>
       )}
@@ -607,8 +695,8 @@ function Landing({ onEnter, harSupabase }: { onEnter: () => void; harSupabase: b
               <span className="stat-icon coral" aria-hidden="true">◇</span>
               <h3>Påminnelser när det faktiskt spelar roll</h3>
               <p>
-                Bindningstider, uppsägningsfönster och förfallodatum bevakas åt dig.
-                Hemmakollen säger till i rätt tid — inte efteråt.
+                I dag ser du förfallodatum och avtal som snart löper ut i översikten.
+                Påminnelser till mobilen och mejlen är på väg.
               </p>
             </article>
             <article className="pillar-card">
@@ -625,9 +713,9 @@ function Landing({ onEnter, harSupabase }: { onEnter: () => void; harSupabase: b
         <section className="landing-steps">
           <h2 className="landing-section-title">Så kommer du igång</h2>
           <ol className="step-list">
-            <li><strong>Skapa ditt hushåll.</strong> Ensam, som par eller familj — bjud in vem du vill.</li>
+            <li><strong>Skapa ditt hushåll.</strong> Ensam, som par eller familj. Inbjudningar är på väg.</li>
             <li><strong>Lägg in dina kostnader och avtal.</strong> Några minuter räcker för en första överblick.</li>
-            <li><strong>Luta dig tillbaka.</strong> Hemmakollen håller koll och säger till när något behöver din uppmärksamhet.</li>
+            <li><strong>Luta dig tillbaka.</strong> Översikten visar vad som behöver din uppmärksamhet.</li>
           </ol>
         </section>
 
@@ -789,7 +877,11 @@ function Overview({ nastaRakning, obetalda, oppnaSysslor, sysslor, inkop, hushal
         </button>
         <article className="stat-card">
           <span className="stat-icon gold">↗</span>
-          <span><small>Möjlig besparing</small><strong>~{totalArsbesparing(forslag).toLocaleString("sv-SE")} kr</strong><em>per år · uppskattning</em></span>
+          {totalArsbesparing(forslag) > 0 ? (
+            <span><small>Möjlig besparing</small><strong>~{totalArsbesparing(forslag).toLocaleString("sv-SE")} kr</strong><em>per år · uppskattning</em></span>
+          ) : (
+            <span><small>Att se över</small><strong>{forslag.length} st</strong><em>{forslag.length ? "avtal eller räkningar" : "inget just nu"}</em></span>
+          )}
         </article>
         <button className="stat-card" onClick={() => onChangeView("inkop")}>
           <span className="stat-icon coral">◌</span>
@@ -814,7 +906,7 @@ function Overview({ nastaRakning, obetalda, oppnaSysslor, sysslor, inkop, hushal
             {obetalda.slice(0, 3).map((rakning) => (
               <div className="list-row" key={rakning.id}>
                 <span className={`supplier-logo ${rakning.vertikal}`}>{rakning.leverantor.slice(0, 1)}</span>
-                <span className="row-main"><strong>{rakning.leverantor}</strong><small>{forfallsText(rakning.forfallodatum)} · {kortDatum(rakning.forfallodatum)}</small></span>
+                <span className="row-main"><strong>{rakning.leverantor}</strong><small>{forfallsText(rakning.forfallodatum, NU)} · {kortDatum(rakning.forfallodatum)}</small></span>
                 <strong>{kronor(rakning.belopp)}</strong>
               </div>
             ))}
@@ -844,30 +936,31 @@ function Overview({ nastaRakning, obetalda, oppnaSysslor, sysslor, inkop, hushal
           <span className="savings-icon" aria-hidden="true">↗</span>
           <div>
             <p className="eyebrow">En smart koll</p>
-            <h2>{forslag[0]?.rubrik ?? "Era kostnader ser bra ut"}</h2>
-            <p>{forslag[0]?.anledning ?? "Vi fortsätter hålla koll och säger till när något förändras."}</p>
+            <h2>{forslag[0]?.rubrik ?? "Inget att se över just nu"}</h2>
+            <p>{forslag[0]?.anledning ?? "Lägg in avtal med datum, så visar vi här när det är dags att jämföra."}</p>
           </div>
-          {forslag[0] && <a href={forslag[0].affiliateUrl} target="_blank" rel="noreferrer">Se jämförelsen →</a>}
-          <small>Uppskattning baserad på generell marknadsdata. Hemmakollen förmedlar inte avtal och märker alltid ut när vi kan få ersättning.</small>
+          {forslag[0] && arRiktigLank(forslag[0].affiliateUrl) && <a href={forslag[0].affiliateUrl} target="_blank" rel="noreferrer">Se jämförelsen →</a>}
+          <small>{totalArsbesparing(forslag) > 0 ? "Uppskattning med exempelsiffror i demon. " : ""}Hemmakollen förmedlar inte avtal och märker alltid ut när vi kan få ersättning.</small>
         </section>
       </div>
     </>
   );
 }
 
-function Bills({ rakningar, onToggle, onAdd }: { rakningar: Rakning[]; onToggle: (id: string) => void; onAdd: () => void }) {
+function Bills({ rakningar, onToggle, onEdit, onAdd }: { rakningar: Rakning[]; onToggle: (id: string) => void; onEdit: (post: Rakning) => void; onAdd: () => void }) {
   const sorterade = [...rakningar].sort((a, b) => a.forfallodatum.localeCompare(b.forfallodatum));
   return (
     <section className="page-panel">
       <div className="page-intro"><div><p>Samla förfallodatum, belopp och betalstatus utan att leta i inkorgen.</p></div><button className="primary-button" onClick={onAdd}>+ Lägg till räkning</button></div>
       <div className="table-card">
-        <div className="table-head"><span>Leverantör</span><span>Förfaller</span><span>Belopp</span><span>Status</span></div>
+        <div className="table-head"><span>Leverantör</span><span>Förfaller</span><span>Belopp</span><span>Status</span><span /></div>
         {sorterade.map((rakning) => (
           <div className={rakning.betald ? "table-row paid" : "table-row"} key={rakning.id}>
             <span className="vendor-cell"><span className={`supplier-logo ${rakning.vertikal}`}>{rakning.leverantor.slice(0, 1)}</span><span><strong>{rakning.leverantor}</strong><small>{rakning.vertikal}</small></span></span>
             <span><small className="mobile-label">Förfaller</small>{kortDatum(rakning.forfallodatum)}</span>
             <strong><small className="mobile-label">Belopp</small>{kronor(rakning.belopp)}</strong>
             <button className={rakning.betald ? "status-button paid" : "status-button"} onClick={() => onToggle(rakning.id)}>{rakning.betald ? "✓ Betald" : "Markera betald"}</button>
+            <EditButton namn={rakning.leverantor} onClick={() => onEdit(rakning)} />
           </div>
         ))}
       </div>
@@ -875,7 +968,7 @@ function Bills({ rakningar, onToggle, onAdd }: { rakningar: Rakning[]; onToggle:
   );
 }
 
-function Chores({ sysslor, onToggle, onAdd }: { sysslor: Syssla[]; onToggle: (id: string) => void; onAdd: () => void }) {
+function Chores({ sysslor, onToggle, onEdit, onAdd }: { sysslor: Syssla[]; onToggle: (id: string) => void; onEdit: (post: Syssla) => void; onAdd: () => void }) {
   const personer = ["Alla", ...new Set(sysslor.map((syssla) => syssla.ansvarig))];
   const [filter, setFilter] = useState("Alla");
   const filtrerade = filter === "Alla" ? sysslor : sysslor.filter((syssla) => syssla.ansvarig === filter);
@@ -884,11 +977,14 @@ function Chores({ sysslor, onToggle, onAdd }: { sysslor: Syssla[]; onToggle: (id
       <div className="page-intro"><div><p>Fördela det som behöver göras och gör framstegen synliga för alla.</p><div className="filter-tabs">{personer.map((person) => <button key={person} className={filter === person ? "aktiv" : ""} onClick={() => setFilter(person)}>{person}</button>)}</div></div><button className="primary-button" onClick={onAdd}>+ Ny syssla</button></div>
       <div className="chore-grid">
         {filtrerade.map((syssla) => (
-          <button className={syssla.klar ? "chore-card done" : "chore-card"} key={syssla.id} onClick={() => onToggle(syssla.id)}>
+          <div className="editable" key={syssla.id}>
+          <button className={syssla.klar ? "chore-card done" : "chore-card"} onClick={() => onToggle(syssla.id)}>
             <span className="large-check">{syssla.klar ? "✓" : ""}</span>
             <span><small>{syssla.kategori}</small><strong>{syssla.titel}</strong><em>{syssla.ansvarig} · {kortDatum(syssla.forfallodatum)}</em></span>
             {syssla.aterkommer && <span className="repeat-badge">↻ återkommer</span>}
           </button>
+          <EditButton namn={syssla.titel} onClick={() => onEdit(syssla)} />
+          </div>
         ))}
       </div>
     </section>
@@ -902,7 +998,7 @@ const inkopskategorier: Record<Inkopskategori, string> = {
   ovrigt: "Övrigt",
 };
 
-function Shopping({ inkop, onToggle, onAdd }: { inkop: Inkopsvara[]; onToggle: (id: string) => void; onAdd: () => void }) {
+function Shopping({ inkop, onToggle, onEdit, onAdd }: { inkop: Inkopsvara[]; onToggle: (id: string) => void; onEdit: (post: Inkopsvara) => void; onAdd: () => void }) {
   const [filter, setFilter] = useState<Inkopskategori | "alla">("alla");
   const filtrerade = inkop
     .filter((vara) => filter === "alla" || vara.kategori === filter)
@@ -933,11 +1029,14 @@ function Shopping({ inkop, onToggle, onAdd }: { inkop: Inkopsvara[]; onToggle: (
         </aside>
         <div className="shopping-list">
           {filtrerade.length ? filtrerade.map((vara) => (
-            <button className={vara.kopd ? "shopping-row done" : "shopping-row"} key={vara.id} onClick={() => onToggle(vara.id)}>
+            <div className="editable" key={vara.id}>
+            <button className={vara.kopd ? "shopping-row done" : "shopping-row"} onClick={() => onToggle(vara.id)}>
               <span className="large-check">{vara.kopd ? "✓" : ""}</span>
               <span className="shopping-main"><strong>{vara.namn}</strong><small>{inkopskategorier[vara.kategori]}</small></span>
               <span className="quantity">{vara.antal}</span>
             </button>
+            <EditButton namn={vara.namn} onClick={() => onEdit(vara)} />
+            </div>
           )) : (
             <div className="empty-state"><span>✓</span><strong>Listan är tom</strong><p>Lägg till något ni behöver köpa.</p></div>
           )}
@@ -947,7 +1046,7 @@ function Shopping({ inkop, onToggle, onAdd }: { inkop: Inkopsvara[]; onToggle: (
   );
 }
 
-function Contracts({ avtal, onAdd }: { avtal: Hushallsavtal[]; onAdd: () => void }) {
+function Contracts({ avtal, onEdit, onAdd }: { avtal: Hushallsavtal[]; onEdit: (post: Hushallsavtal) => void; onAdd: () => void }) {
   const [filter, setFilter] = useState<Avtalskategori | "alla">("alla");
   const filtrerade = avtal.filter((post) => filter === "alla" || post.kategori === filter);
   const total = avtal.reduce((summa, post) => summa + post.manadskostnad, 0);
@@ -990,6 +1089,7 @@ function Contracts({ avtal, onAdd }: { avtal: Hushallsavtal[]; onAdd: () => void
               <div className="contract-date">
                 <span>{post.fornyasDatum ? `Nästa datum ${kortDatum(post.fornyasDatum)}` : "Löpande avtal"}</span>
                 {post.uppsagningstidManader != null && <span>{post.uppsagningstidManader} mån uppsägning</span>}
+                <EditButton namn={post.namn} onClick={() => onEdit(post)} />
               </div>
             </article>
           );
@@ -999,42 +1099,42 @@ function Contracts({ avtal, onAdd }: { avtal: Hushallsavtal[]; onAdd: () => void
   );
 }
 
-function BillForm({ onSubmit }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+function BillForm({ onSubmit, post }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void; post?: Rakning }) {
   return (
     <form className="form" onSubmit={onSubmit}>
-      <label>Leverantör<input name="leverantor" placeholder="Till exempel Vattenfall" required /></label>
-      <div className="form-row"><label>Belopp<input name="belopp" type="number" min="1" step="1" placeholder="0 kr" required /></label><label>Förfallodatum<input name="forfallodatum" type="date" required /></label></div>
-      <label>Kategori<select name="kategori" defaultValue="el"><option value="el">El</option><option value="forsakring">Försäkring</option><option value="mobil">Mobil</option><option value="mat">Mat</option><option value="hantverk">Hem & hantverk</option></select></label>
-      <button className="primary-button full" type="submit">Spara räkningen</button>
+      <label>Leverantör<input name="leverantor" maxLength={120} defaultValue={post?.leverantor} placeholder="Till exempel Vattenfall" required /></label>
+      <div className="form-row"><label>Belopp<input name="belopp" type="number" min="0.01" step="0.01" defaultValue={post?.belopp} placeholder="0 kr" required /></label><label>Förfallodatum<input name="forfallodatum" type="date" defaultValue={post?.forfallodatum} required /></label></div>
+      <label>Kategori<select name="kategori" defaultValue={post?.vertikal ?? "el"}><option value="el">El</option><option value="forsakring">Försäkring</option><option value="mobil">Mobil</option><option value="mat">Mat</option><option value="hantverk">Hem & hantverk</option></select></label>
+      <button className="primary-button full" type="submit">{post ? "Spara ändringen" : "Spara räkningen"}</button>
     </form>
   );
 }
 
-function ChoreForm({ onSubmit }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+function ChoreForm({ onSubmit, post }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void; post?: Syssla }) {
   return (
     <form className="form" onSubmit={onSubmit}>
-      <label>Vad ska göras?<input name="titel" placeholder="Till exempel dammsuga" required /></label>
-      <div className="form-row"><label>Ansvarig<input name="ansvarig" placeholder="Vem tar den?" required /></label><label>Klart senast<input name="forfallodatum" type="date" required /></label></div>
-      <button className="primary-button full" type="submit">Lägg till sysslan</button>
+      <label>Vad ska göras?<input name="titel" maxLength={160} defaultValue={post?.titel} placeholder="Till exempel dammsuga" required /></label>
+      <div className="form-row"><label>Ansvarig<input name="ansvarig" maxLength={80} defaultValue={post?.ansvarig} placeholder="Vem tar den?" required /></label><label>Klart senast<input name="forfallodatum" type="date" defaultValue={post?.forfallodatum} required /></label></div>
+      <button className="primary-button full" type="submit">{post ? "Spara ändringen" : "Lägg till sysslan"}</button>
     </form>
   );
 }
 
-function ShoppingForm({ onSubmit }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+function ShoppingForm({ onSubmit, post }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void; post?: Inkopsvara }) {
   return (
     <form className="form" onSubmit={onSubmit}>
-      <label>Vad behövs?<input name="namn" placeholder="Till exempel havremjölk" required /></label>
+      <label>Vad behövs?<input name="namn" maxLength={160} defaultValue={post?.namn} placeholder="Till exempel havremjölk" required /></label>
       <div className="form-row">
-        <label>Mängd<input name="antal" defaultValue="1 st" placeholder="1 st" required /></label>
-        <label>Kategori<select name="kategori" defaultValue="mat"><option value="mat">Mat</option><option value="hushall">Hushåll</option><option value="djur">Djur</option><option value="ovrigt">Övrigt</option></select></label>
+        <label>Mängd<input name="antal" maxLength={60} defaultValue={post?.antal ?? "1 st"} placeholder="1 st" required /></label>
+        <label>Kategori<select name="kategori" defaultValue={post?.kategori ?? "mat"}><option value="mat">Mat</option><option value="hushall">Hushåll</option><option value="djur">Djur</option><option value="ovrigt">Övrigt</option></select></label>
       </div>
-      <button className="primary-button full" type="submit">Lägg till på listan</button>
+      <button className="primary-button full" type="submit">{post ? "Spara ändringen" : "Lägg till på listan"}</button>
     </form>
   );
 }
 
-function ContractForm({ onSubmit }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  const [kategori, setKategori] = useState<Avtalskategori>("forsakring");
+function ContractForm({ onSubmit, post }: { onSubmit: (event: FormEvent<HTMLFormElement>) => void; post?: Hushallsavtal }) {
+  const [kategori, setKategori] = useState<Avtalskategori>(post?.kategori ?? "forsakring");
   return (
     <form className="form" onSubmit={onSubmit}>
       <label>Kategori
@@ -1043,17 +1143,30 @@ function ContractForm({ onSubmit }: { onSubmit: (event: FormEvent<HTMLFormElemen
         </select>
       </label>
       {kategori === "forsakring" ? (
-        <label>Vad är försäkrat?<select name="underkategori" defaultValue="Hem"><option>Hem</option><option>Bil</option><option>Djur</option><option>Resa</option><option>Person</option><option>Annat</option></select></label>
+        <label>Vad är försäkrat?<select name="underkategori" defaultValue={post?.underkategori ?? "Hem"}><option>Hem</option><option>Bil</option><option>Djur</option><option>Resa</option><option>Person</option><option>Annat</option></select></label>
       ) : (
-        <label>Typ eller paket, valfritt<input name="underkategori" placeholder="Till exempel Fiber 500 eller familj" /></label>
+        <label>Typ eller paket, valfritt<input name="underkategori" maxLength={80} defaultValue={post?.kategori === kategori ? post.underkategori : undefined} placeholder="Till exempel Fiber 500 eller familj" /></label>
       )}
-      <label>Namn<input name="namn" placeholder="Till exempel Hemförsäkring" required /></label>
-      <label>Leverantör<input name="leverantor" placeholder="Företag eller organisation" required /></label>
+      <label>Namn<input name="namn" maxLength={160} defaultValue={post?.namn} placeholder="Till exempel Hemförsäkring" required /></label>
+      <label>Leverantör<input name="leverantor" maxLength={120} defaultValue={post?.leverantor} placeholder="Företag eller organisation" required /></label>
       <div className="form-row">
-        <label>Kostnad per månad<input name="manadskostnad" type="number" min="0" step="1" placeholder="0 kr" required /></label>
-        <label>Förnyas / löper ut<input name="fornyasDatum" type="date" /></label>
+        <label>Kostnad per månad<input name="manadskostnad" type="number" min="0" step="0.01" defaultValue={post?.manadskostnad} placeholder="0 kr" required /></label>
+        <label>Förnyas / löper ut<input name="fornyasDatum" type="date" defaultValue={post?.fornyasDatum} /></label>
       </div>
-      <button className="primary-button full" type="submit">Spara avtalet</button>
+      <button className="primary-button full" type="submit">{post ? "Spara ändringen" : "Spara avtalet"}</button>
     </form>
+  );
+}
+
+function EditButton({ namn, onClick }: { namn: string; onClick: () => void }) {
+  return <button className="edit-button" type="button" aria-label={`Ändra ${namn}`} onClick={onClick}>Ändra</button>;
+}
+
+function DeleteButton({ onDelete }: { onDelete: () => void }) {
+  const [saker, setSaker] = useState(false);
+  return (
+    <button className="delete-button" type="button" onClick={() => (saker ? onDelete() : setSaker(true))}>
+      {saker ? "Tryck igen för att ta bort" : "Ta bort"}
+    </button>
   );
 }

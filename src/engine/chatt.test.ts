@@ -7,6 +7,7 @@ import {
   hittaFaqSvar,
   trimmaHistorik,
   valideraHistorik,
+  type ChattMeddelande,
 } from "./chatt";
 
 describe("hittaFaqSvar (lokal reservmotor)", () => {
@@ -44,6 +45,19 @@ describe("hittaFaqSvar (lokal reservmotor)", () => {
   });
 });
 
+describe("långa samtal", () => {
+  it("godkänns av workern oavsett hur många frågor som ställts", () => {
+    const historik: ChattMeddelande[] = [];
+    for (let i = 1; i <= 20; i++) {
+      historik.push({ roll: "user", text: `fråga ${i}` });
+      const skickat = valideraHistorik(trimmaHistorik(historik));
+      expect(skickat, `fråga ${i}`).not.toBeNull();
+      expect(skickat!.at(-1)?.text).toBe(`fråga ${i}`);
+      historik.push({ roll: "assistant", text: `svar ${i}` });
+    }
+  });
+});
+
 describe("byggSystemPrompt", () => {
   const prompt = byggSystemPrompt();
 
@@ -72,7 +86,8 @@ describe("trimmaHistorik", () => {
       text: "x".repeat(MAX_TECKEN + 100),
     }));
     const ut = trimmaHistorik(lang);
-    expect(ut).toHaveLength(MAX_TURER);
+    expect(ut.length).toBeLessThanOrEqual(MAX_TURER);
+    expect(ut[0].roll).toBe("user");
     expect(ut.every((m) => m.text.length === MAX_TECKEN)).toBe(true);
   });
 

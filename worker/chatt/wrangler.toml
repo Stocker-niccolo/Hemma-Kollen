@@ -12,3 +12,9 @@ ALLOWED_ORIGINS = "https://stocker-niccolo.github.io,http://localhost:5173"
 
 [observability]
 enabled = true
+
+# Max 20 frågor per minut och IP-adress.
+[[ratelimits]]
+name = "CHATT_GRANS"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }

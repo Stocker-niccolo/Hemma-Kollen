@@ -13,6 +13,11 @@ export interface Riktmarke {
   partner: string;
 }
 
+/** Platshållarlänkar får aldrig visas som en riktig jämförelse. */
+export function arRiktigLank(url: string): boolean {
+  return !url.startsWith("https://example.com/");
+}
+
 // OBS: platshållarvärden. Ersätt med verifierade siffror innerst det går live.
 export const MARKNADSSNITT: Record<Vertikal, Riktmarke> = {
   el: {

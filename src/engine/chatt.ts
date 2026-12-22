@@ -70,9 +70,10 @@ ${faq}`;
 
 /** Klipper historiken till det som ska skickas till backend. */
 export function trimmaHistorik(historik: ChattMeddelande[]): ChattMeddelande[] {
-  return historik
-    .filter((m) => m.text.trim().length > 0)
-    .slice(-MAX_TURER)
+  const senaste = historik.filter((m) => m.text.trim().length > 0).slice(-MAX_TURER);
+  // Historiken måste börja med användaren, annars nekar workern (och Claude) den.
+  const start = senaste.findIndex((m) => m.roll === "user");
+  return (start < 0 ? [] : senaste.slice(start))
     .map((m) => ({ roll: m.roll, text: m.text.slice(0, MAX_TECKEN) }));
 }
 

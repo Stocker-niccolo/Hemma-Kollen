@@ -21,22 +21,22 @@ export interface FaqPost {
 export const HEMMAKOLLEN_FAKTA = `
 Hemmakollen är en digital hemmapartner för svenska hushåll. Appen samlar hushållets
 återkommande kostnader (el, försäkringar, mobil, bredband, streaming, gym),
-avtal, bindningstider och viktiga datum på ett ställe — och säger till när det
-är läge att agera: innan bindningstiden löper ut, innan en provperiod börjar
-kosta, innan en räkning förfaller.
+avtal, bindningstider och viktiga datum på ett ställe, och visar i översikten
+när det är läge att agera. Notiser och mejlpåminnelser finns inte ännu.
 
 Produktlöfte: Hemmakollen samlar ditt hem, håller koll åt dig och hjälper dig fatta
 bättre beslut — kostnadsfritt.
 
 Så fungerar det:
 1. Lägg in hushållets avtal och räkningar (manuellt i dag; kvitto-/fakturatolkning kommer senare).
-2. Hemmakollen bevakar bindningstider, uppsägningsfönster och förfallodatum.
+2. Översikten visar förfallodatum och avtal som snart löper ut. Inga notiser skickas ännu.
 3. När något ser dyrt ut förklarar Hemmakollen varför, vad du kan göra och ungefär vad du kan spara.
 4. Du bestämmer alltid själv. Hemmakollen byter aldrig avtal åt dig.
 
 Funktioner i dag: översikt över månadskostnad, räkningar med förfallodatum,
-avtal per kategori, inköpslista och sysslor som kan delas i hushållet, samt
-förslag på besparingar (el, hemförsäkring, mobil/bredband först).
+avtal per kategori, inköpslista och sysslor. Allt kan ändras och tas bort.
+Demon visar exempel på besparingsförslag (el, hemförsäkring, mobil). Riktiga
+prisjämförelser finns inte ännu. Att bjuda in fler till hushållet är på väg.
 
 Affärsmodell och transparens: Appen är gratis för användaren. Inga
 kortuppgifter, ingen bankinloggning. Om du tecknar ett avtal via Hemmakollen kan
@@ -44,9 +44,9 @@ vi få ersättning från leverantören. Det påverkar inte ditt pris — och vi 
 alltid till. Ett erbjudande visas aldrig bara för att ersättningen är hög. Om
 hela marknaden inte jämförs ska det framgå.
 
-Integritet: GDPR-anpassad behandling, dataminimering, du kan exportera och
-radera dina data. En hushållsmedlem ser inte automatiskt en annan persons
-privata kostnader. Data säljs aldrig vidare som rå kunddata. Bankkoppling byggs
+Integritet: GDPR-anpassad behandling, dataminimering, du kan radera ditt konto
+i appen. Export av data finns inte ännu. Allt som läggs in i hushållet syns för
+alla dess medlemmar; privata poster finns inte ännu. Data säljs aldrig vidare som rå kunddata. Bankkoppling byggs
 i så fall via behörig Open Banking-partner, aldrig via egen hantering av
 bankinloggning.
 
@@ -76,7 +76,7 @@ export const AMNEN: Array<{ rubrik: string; text: string }> = [
   },
   {
     rubrik: "Räkningar och förfallodatum",
-    text: `Betala i tid för att slippa påminnelseavgift (max 60 kr) och inkasso. Autogiro eller e-faktura minskar risken att missa något. Hemmakollen påminner inför förfallodatum och visar vad som är obetalt. Vid betalningssvårigheter: kontakta leverantören tidigt och be om anstånd eller delbetalning; kommunens budget- och skuldrådgivning är gratis.`,
+    text: `Betala i tid för att slippa påminnelseavgift (max 60 kr) och inkasso. Autogiro eller e-faktura minskar risken att missa något. Hemmakollen visar vad som är obetalt och när det förfaller, men skickar inga påminnelser ännu. Vid betalningssvårigheter: kontakta leverantören tidigt och be om anstånd eller delbetalning; kommunens budget- och skuldrådgivning är gratis.`,
   },
   {
     rubrik: "Avtal, bindningstid och uppsägning",
@@ -84,11 +84,11 @@ export const AMNEN: Array<{ rubrik: string; text: string }> = [
   },
   {
     rubrik: "Hushåll och delning",
-    text: `Ett hushåll i Hemmakollen har en ägare och medlemmar. Räkningar, avtal, inköpslistor och sysslor kan delas. Privata kostnader syns inte automatiskt för andra. Swish-betalningar mellan medlemmar görs via vanliga Swish-länkar, Hemmakollen hanterar aldrig pengar.`,
+    text: `Ett hushåll i Hemmakollen har en ägare och medlemmar. Räkningar, avtal, inköpslistor och sysslor är gemensamma och syns för alla medlemmar. Inbjudningar är på väg och finns inte ännu. Swish-betalningar mellan medlemmar görs via vanliga Swish-länkar, Hemmakollen hanterar aldrig pengar.`,
   },
   {
     rubrik: "Besparingar och förslag",
-    text: `Hemmakollens förslag bygger på regler, t.ex. avtal som löper ut inom 30 dagar, kostnad över ett riktvärde, prisökning, dubbletter eller provperiod som blir betald. Alla belopp är uppskattningar baserade på marknadssnitt och visas alltid som "cirka". Vi säger varför något föreslås och vilka data som använts. Du kan rätta fel, och inget byts utan ditt uttryckliga godkännande.`,
+    text: `Hemmakollens förslag bygger på regler, t.ex. avtal som löper ut inom 45 dagar eller en räkning som ökat minst 20 % från samma leverantör. Demon visar även exempel på jämförelse mot ett riktvärde; de siffrorna är inte verifierade och visas inte för riktiga hushåll. Alla belopp är uppskattningar. Vi säger varför något föreslås och vilka data som använts. Du kan rätta fel, och inget byts utan ditt uttryckliga godkännande.`,
   },
   {
     rubrik: "Grannhjälpen (planerad)",
@@ -110,7 +110,7 @@ export const FAQ: FaqPost[] = [
   {
     id: "vad-ar",
     nyckelord: ["vad är hemmakollen", "vad gör hemmakollen", "vad är det här", "vad är appen", "berätta om hemmakollen"],
-    svar: "Hemmakollen är en digital hemmapartner som samlar hushållets kostnader, avtal och viktiga datum på ett ställe — och säger till i rätt tid när det är läge att agera. Gratis för dig som användare.",
+    svar: "Hemmakollen är en digital hemmapartner som samlar hushållets kostnader, avtal och viktiga datum på ett ställe — och visar när det är läge att agera. Gratis för dig som användare.",
   },
   {
     id: "pris",
@@ -140,12 +140,12 @@ export const FAQ: FaqPost[] = [
   {
     id: "streaming",
     nyckelord: ["streaming", "netflix", "spotify", "viaplay", "prenumerationer", "provperiod", "disney", "hbo", "max"],
-    svar: "Räkna ihop alla prenumerationer en gång per kvartal och pausa det ni inte använt på en månad. Provperioder övergår ofta tyst i betalning — Hemmakollen kan påminna innan det händer.",
+    svar: "Räkna ihop alla prenumerationer en gång per kvartal och pausa det ni inte använt på en månad. Provperioder övergår ofta tyst i betalning — lägg in slutdatumet, så syns det bland dina avtal.",
   },
   {
     id: "rakning",
     nyckelord: ["räkning", "faktura", "förfallodatum", "betala", "påminnelseavgift", "inkasso", "autogiro", "e-faktura", "obetald"],
-    svar: "Betala i tid så slipper du påminnelseavgift och inkasso. Autogiro eller e-faktura minskar risken att missa något. Hemmakollen visar vad som är obetalt och påminner inför förfallodatum. Vid betalningssvårigheter: kontakta leverantören tidigt.",
+    svar: "Betala i tid så slipper du påminnelseavgift och inkasso. Autogiro eller e-faktura minskar risken att missa något. Hemmakollen visar vad som är obetalt och när det förfaller. Påminnelser är på väg. Vid betalningssvårigheter: kontakta leverantören tidigt.",
   },
   {
     id: "uppsagning",
@@ -155,22 +155,22 @@ export const FAQ: FaqPost[] = [
   {
     id: "hushall",
     nyckelord: ["hushåll", "familj", "dela", "medlem", "bjud in", "partner", "sambo", "swish"],
-    svar: "Ett hushåll har en ägare och medlemmar som kan dela räkningar, avtal, inköpslistor och sysslor. Privata kostnader syns inte automatiskt för andra. Swish mellan medlemmar sker via vanliga Swish-länkar — Hemmakollen hanterar aldrig pengar.",
+    svar: "Ett hushåll har en ägare och medlemmar som delar räkningar, avtal, inköpslistor och sysslor. Inbjudningar är på väg och finns inte ännu. Swish mellan medlemmar sker via vanliga Swish-länkar — Hemmakollen hanterar aldrig pengar.",
   },
   {
     id: "besparing",
     nyckelord: ["spara", "besparing", "förslag", "rekommendation", "hur mycket kan jag spara", "dyrt"],
-    svar: "Hemmakollens förslag bygger på tydliga regler, t.ex. avtal som snart löper ut eller en kostnad som ligger över marknadssnittet. Alla belopp är uppskattningar och visas som 'cirka'. Vi förklarar alltid varför, och inget byts utan ditt godkännande.",
+    svar: "Hemmakollens förslag bygger på tydliga regler, t.ex. avtal som snart löper ut eller en räkning som ökat tydligt. Beloppen i demon är exempel, och riktiga prisjämförelser är på väg. Vi förklarar alltid varför, och inget byts utan ditt godkännande.",
   },
   {
     id: "integritet",
     nyckelord: ["integritet", "gdpr", "personuppgifter", "data", "säkerhet", "bank", "bankid", "radera", "lagras"],
-    svar: "Hemmakollen är GDPR-anpassad och bygger på dataminimering. Du kan exportera och radera dina data, och vi säljer aldrig data vidare. Ingen bankinloggning krävs — bankkoppling skulle i så fall gå via en behörig Open Banking-partner.",
+    svar: "Hemmakollen är GDPR-anpassad och bygger på dataminimering. Du kan radera ditt konto i appen, och vi säljer aldrig data vidare. Ingen bankinloggning krävs — bankkoppling skulle i så fall gå via en behörig Open Banking-partner.",
   },
   {
     id: "grannhjalp",
     nyckelord: ["grannhjälp", "granne", "grannar", "sopkärl", "skotta", "klippa gräs", "hjälp med", "snöskottning", "häck"],
-    svar: "Grannhjälpen är en planerad funktion där du kan be grannar om hjälp med praktiska sysslor — rengöra sopkärl, skotta, klippa gräs. Den finns inte ännu; villkor och ersättning är inte beslutade. Vill du bli notifierad när den lanseras, säg till!",
+    svar: "Grannhjälpen är en planerad funktion där du kan be grannar om hjälp med praktiska sysslor — rengöra sopkärl, skotta, klippa gräs. Den finns inte ännu; villkor och ersättning är inte beslutade.",
   },
   {
     id: "komigang",

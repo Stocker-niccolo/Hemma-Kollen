@@ -22,7 +22,8 @@ landningssida med interaktiv demo (fiktiv data).
   vatten och gym.
 - Samlad månads- och årskostnad samt nästa viktiga avtalsdatum.
 - Tydlig huvudmeny: Översikt, Räkningar, Inköpslista, Sysslor och Jämför avtal.
-- Formulär för manuell registrering direkt i gränssnittet.
+- Formulär för att lägga till, ändra och ta bort poster direkt i gränssnittet.
+- Radera konto direkt i appen.
 - Lösenordsfri inloggning via säker engångslänk i mejl.
 - Automatisk skapelse av första hushållet och live-synkning av formulär/status.
 - Supabase-grund för konto, hushåll, medlemmar, räkningar, sysslor, inköp och avtal.
@@ -47,7 +48,7 @@ visar inloggning samt läser och skriver hushållets data. Om databasen ännu in
 
 ## Chattrutan
 
-Nere till höger finns Hemmakollen-assistenten. Kunskapsbasen bor i
+På Översikten finns Hemmakollen-assistenten. Kunskapsbasen bor i
 `src/data/kunskap.ts` och är enda källan till vad boten vet. Svaren kommer från
 Claude via en liten Cloudflare Worker i [`worker/chatt/`](./worker/chatt/README.md)
 som håller API-nyckeln. Utan `VITE_CHATT_URL` kör rutan en lokal FAQ-motor och
@@ -69,6 +70,9 @@ Den skapar:
 Inköp och avtal läggs till av den efterföljande migreringen
 [`supabase/migrations/20260814120000_shopping_and_contracts.sql`](./supabase/migrations/20260814120000_shopping_and_contracts.sql),
 som skapar `shopping_items`, `contracts` och motsvarande RLS-policyer.
+[`20261222020000_household_bootstrap_and_account_deletion.sql`](./supabase/migrations/20261222020000_household_bootstrap_and_account_deletion.sql)
+lägger till `get_or_create_household()` och `delete_my_account()`. Alla
+migreringar testas mot en Postgres i minnet i `supabase/migrations.test.ts`.
 
 Efter att Supabase CLI är installerat och kontot är anslutet:
 
@@ -77,6 +81,10 @@ supabase login
 supabase link --project-ref <projekt-id>
 supabase db push
 ```
+
+Lägg också till appens adress (`https://stocker-niccolo.github.io/Hemma-Kollen/`
+och `http://localhost:5173/`) under Authentication → URL Configuration →
+Redirect URLs i Supabase, annars fungerar inte inloggningslänken.
 
 ## Kvalitetskontroller
 

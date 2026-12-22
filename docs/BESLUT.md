@@ -1,8 +1,31 @@
 # Hemmakollen — beslutsliggare och nästa steg
 
-Uppdaterad: 5 oktober 2026. Kompletterar [`HANDOFF.md`](./HANDOFF.md) (styrande)
+Uppdaterad: 22 december 2026. Kompletterar [`HANDOFF.md`](./HANDOFF.md) (styrande)
 med status per öppet beslut ur handoffens avsnitt 19, samt de konkreta stegen
 framåt. Statusar: **BESLUTAT** · **REKOMMENDATION** (väntar ägar-ja) · **ÖPPET**.
+
+---
+
+## 0. Riktning (22 december 2026)
+
+**Ägarens mål:** en app som fångar hela hemmets vardag, för den som bor ensam,
+som sambo eller i familj. En blandning av avtalsjämförelse (Bredbandsval),
+digital inkorg (Kivra) och gemensam inköpslista.
+
+**Hur vi vinner:** inte genom att slå var och en på deras egen planhalva, utan
+genom att koppla ihop dem. Hemmakollen vet vad just ert hem har, vad det kostar
+och när ni bör agera. Inköpslistan ger daglig vana, avtal och byten ger intäkt.
+
+**Ordning (REKOMMENDATION, går före äldre rader nedan där de skiljer sig):**
+
+1. **Stabil grund** — konton, hushåll, ändra/ta bort, ärliga siffror.
+2. **Daglig vana** — inbjudningar, inköpslista som uppdateras direkt hos alla,
+   påminnelser, installerbar app. Den som bor ensam slipper hushållsspråk.
+3. **Fånga in automatiskt** — fota eller ladda upp en räkning, appen fyller i,
+   användaren godkänner. Tidigareläggs från fas 2.
+4. **Jämför och byt** — en kategori först (bredband eller el), verifierade
+   priser och en riktig partner.
+5. **Senare** — bankkoppling, kvitton, matplanering, Grannhjälpen.
 
 ---
 
@@ -12,9 +35,9 @@ framåt. Statusar: **BESLUTAT** · **REKOMMENDATION** (väntar ägar-ja) · **Ö
 |---|---|---|
 | Mobilapp, PWA eller båda? | REKOMMENDATION | Responsiv webbapp först (grunden finns redan byggd och publicerad); PWA-manifest som litet nästa steg; native app först efter validerad retention. |
 | Hushållsdelning i lansering? | REKOMMENDATION | Ja, i enklaste form (ägare + medlem) — ingår i handoffens MVP och datamodellen med RLS finns redan. Inbjudningsflödet byggs när Supabase är live. |
-| Inköpslistor och sysslor i MVP? | REKOMMENDATION | Behåll det som redan är byggt (ger daglig återkomst) men bygg inte vidare på dem förrän ekonomikärnan (kostnader, avtal, påminnelser) är validerad. Ekonomikärnan ska stå främst i navigation och hemskärm — IA-justering enligt handoffens navförslag (Hem/Kostnader/Lägg till/Hushåll/Profil) görs som eget beslut. |
+| Inköpslistor och sysslor i MVP? | REKOMMENDATION — ÄNDRAD 22/12 | Inköpslistan byggs ut i steg 2 (se §0). Tidigare linje: behåll det som redan är byggt men bygg inte vidare förrän ekonomikärnan (kostnader, avtal, påminnelser) är validerad. Ekonomikärnan ska stå främst i navigation och hemskärm — IA-justering enligt handoffens navförslag (Hem/Kostnader/Lägg till/Hushåll/Profil) görs som eget beslut. |
 | Tre kostnadskategorier med bäst specialstöd först? | REKOMMENDATION | El, hemförsäkring, mobil/bredband — matchar befintlig besparingsmotor och handoffens partnerprioritering. |
-| Dokumentuppladdning i v1? | REKOMMENDATION | Nej — fas 2 (kvitto-/fakturatolkning), enligt handoffen. |
+| Dokumentuppladdning i v1? | REKOMMENDATION — ÄNDRAD 22/12 | Fakturatolkning tidigareläggs till steg 3 (se §0). Kvitton kommer senare. |
 
 ## 2. Data och integrationer
 
@@ -58,8 +81,8 @@ Roller, budget och lanseringstid: ÖPPET — ÄGARSTEG.
 
 ## Ägarsteg (blockerare — inget av detta kan göras av assistenten)
 
-1. **Supabase**: skapa projekt, `supabase link` + `supabase db push` (två
-   migrationer ligger redo), lägg `VITE_SUPABASE_URL` och
+1. **Supabase**: skapa projekt, `supabase link` + `supabase db push` (tre
+   migrationer ligger redo), lägg till appens adress under Redirect URLs, lägg `VITE_SUPABASE_URL` och
    `VITE_SUPABASE_ANON_KEY` som repo-secrets. Workflow-ändringen som läser in
    dem görs på beställning när nycklarna finns. Utan detta är sajten ren demo.
 2. **Domän**: kontrollera/registrera hemmakollen.se (+ ev. .com) och besluta om
@@ -74,17 +97,16 @@ Roller, budget och lanseringstid: ÖPPET — ÄGARSTEG.
 7. **Grannhjälpen**: fatta de fem besluten i `GRANNHJALPEN.md` §7; välj
    startområde och sondera 2–3 lokala RUT-företag/partnerplattform.
 
-## Nästa byggsteg (i ordning, efter ägar-ja per rad ovan)
+## Nästa byggsteg (i ordning, enligt §0)
 
 0. ✅ Chattbot (1/10). Återstår ägarsteg: deploya workern + sätta `VITE_CHATT_URL`.
-
-1. IA-justering: ekonomikärnan främst (nav + hemskärm), sysslor/inköp kvar men
-   sekundärt.
-2. Supabase-koppling i produktion + inbjudningsflöde för hushåll.
-3. Påminnelser (avtalslut, sista uppsägningsdag, förfallodatum) med
-   notisinställningar — handoffens MVP-kärna som ännu saknas.
-4. PWA-manifest + installbarhet.
-5. Verifierade marknadssnitt + riktiga partnerlänkar med ersättningsmärkning.
-6. Grannhjälpen V0 "Beställ hjälp" (efter ägar-ja och minst två signerade
-   partners). Efterfrågetestet (bara en knapp som mäter klick) kan läggas in
-   tidigare på beställning.
+1. ✅ Stabil grund (22/12): första hushållet, radera konto, inloggningslänk,
+   egna avtal i besparingsmotorn, långa chattsamtal, ändra/ta bort, databastester.
+   Återstår ägarsteg: Supabase-projektet.
+2. Inbjudningar till hushåll och direktuppdatering av inköpslistan.
+3. Påminnelser (avtalsslut, sista uppsägningsdag, förfallodatum) med
+   inställningar, samt PWA-manifest så att appen kan installeras.
+4. Fakturatolkning: foto/PDF → förslag → godkännande.
+5. Verifierade marknadssnitt och riktiga partnerlänkar för en kategori, med
+   ersättningsmärkning. Först då visas besparingsbelopp för riktiga hushåll.
+6. Grannhjälpen V0 "Beställ hjälp" (efter ägar-ja och minst två partners).

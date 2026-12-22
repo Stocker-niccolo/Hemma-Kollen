@@ -10,6 +10,7 @@ import { byggSystemPrompt, valideraHistorik } from "../../../src/engine/chatt";
 interface Env {
   ANTHROPIC_API_KEY: string;
   ALLOWED_ORIGINS?: string;
+  CHATT_GRANS?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 const MODEL = "claude-opus-5-5";
@@ -41,8 +42,16 @@ export default {
     if (request.method !== "POST") return svar("Endast POST.", 405, cors);
 
     const tillatna = (env.ALLOWED_ORIGINS ?? "").split(",").map((o) => o.trim());
-    if (origin && !tillatna.includes(origin)) return svar("Otillåten origin.", 403, cors);
+    if (!origin || !tillatna.includes(origin)) return svar("Otillåten origin.", 403, cors);
     if (!env.ANTHROPIC_API_KEY) return svar("Chatten är inte konfigurerad.", 503, cors);
+
+    // Origin kan förfalskas utanför webbläsaren, så gränsen per IP är det som
+    // skyddar API-budgeten.
+    if (env.CHATT_GRANS) {
+      const ip = request.headers.get("CF-Connecting-IP") ?? "okand";
+      const { success } = await env.CHATT_GRANS.limit({ key: ip });
+      if (!success) return svar("För många frågor på kort tid. Vänta en minut.", 429, cors);
+    }
 
     let payload: unknown;
     try {

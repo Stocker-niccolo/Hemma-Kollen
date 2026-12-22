@@ -26,6 +26,8 @@ export interface Avtal {
   manadskostnad: number;
   /** ISO-datum då bindningstid/avtal löper ut, om känt. */
   bindningTill?: string;
+  /** False när riktmärket inte gäller avtalet, t.ex. bilförsäkring. */
+  prisjamforbar?: boolean;
   /** Extra fält per vertikal, t.ex. { forbrukningKwh: 1500 } för el. */
   meta?: Record<string, number | string>;
 }

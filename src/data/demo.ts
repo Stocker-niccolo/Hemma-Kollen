@@ -2,43 +2,18 @@
 // All data är helt fiktiv (se handoffens arbetsprinciper) och datumen räknas
 // relativt dagens datum så demon alltid känns levande.
 
-import type { Avtal, Hushallsavtal, Inkopsvara, Rakning, Syssla } from "../domain/types";
+import type { Hushallsavtal, Inkopsvara, Rakning, Syssla } from "../domain/types";
+import { isoDatum } from "../lib/datum";
 
 export const DEMO_HUSHALL = "demo-hushall";
 export const DEMO_HUSHALLSNAMN = "Familjen Ek";
 export const DEMO_MEDLEM = "Alex";
 
 function omDagar(antal: number): string {
-  const datum = new Date(Date.now() + antal * 86_400_000);
-  return datum.toISOString().slice(0, 10);
+  const datum = new Date();
+  datum.setDate(datum.getDate() + antal);
+  return isoDatum(datum);
 }
-
-export const DEMO_AVTAL: Avtal[] = [
-  {
-    id: "el-1",
-    hushallId: DEMO_HUSHALL,
-    vertikal: "el",
-    leverantor: "Dyr El AB",
-    manadskostnad: 980,
-    bindningTill: omDagar(21),
-    meta: { forbrukningKwh: 1600 },
-  },
-  {
-    id: "fs-1",
-    hushallId: DEMO_HUSHALL,
-    vertikal: "forsakring",
-    leverantor: "Trygg Hem Försäkring",
-    manadskostnad: 540,
-  },
-  {
-    id: "mob-1",
-    hushallId: DEMO_HUSHALL,
-    vertikal: "mobil",
-    leverantor: "Operatören",
-    manadskostnad: 210,
-    bindningTill: omDagar(48),
-  },
-];
 
 export const DEMO_RAKNINGAR: Rakning[] = [
   {
